@@ -209,7 +209,7 @@ export class MultilayerIjump extends GeneralizedAstarAutorouter {
       current.g +
       manDist(current, neighbor) * (current.travelMarginCostFactor ?? 1) +
       (neighbor.enterMarginCost ?? 0)
-    if (neighbor.l ?? -1 !== current.l ?? -1) {
+    if ((neighbor.l ?? -1) !== (current.l ?? -1)) {
       cost += this.VIA_COST
     }
     return cost
@@ -301,12 +301,33 @@ export class MultilayerIjump extends GeneralizedAstarAutorouter {
     /**
      * This is considered "forward" if we were to continue from the parent,
      * through the current node.
+     *
+     * After a via transition the parent->node direction is purely vertical
+     * (dx=0, dy=0, dl=+-1), which means no lateral direction gets filtered
+     * as "backward" and the algorithm loses memory of its travel direction.
+     * Fix: when the immediate parent was a via, look at the grandparent to
+     * recover the pre-via lateral direction.
      */
     let forwardDir: Direction3d
     if (!node.parent) {
       forwardDir = dirFromAToB(node, goalPoint)
     } else {
       forwardDir = dirFromAToB(node.parent, node)
+      // If we just came through a via (pure layer change), the lateral
+      // direction is {0,0,+-1} -- recover the real travel direction from
+      // the grandparent so we don't explore all 4 directions blindly.
+      if (
+        forwardDir.dx === 0 &&
+        forwardDir.dy === 0 &&
+        forwardDir.dl !== 0 &&
+        node.parent.parent
+      ) {
+        const preViaDir = dirFromAToB(node.parent.parent, node.parent)
+        // Only override if the grandparent->parent move was lateral
+        if (preViaDir.dx !== 0 || preViaDir.dy !== 0) {
+          forwardDir = { ...preViaDir, dl: 0 }
+        }
+      }
     }
 
     /**
